@@ -202,6 +202,9 @@ export function createListingsRouter(): Router {
         throw ApiError.validation("Invalid status filter");
       }
       filter.status = req.query.status;
+    } else {
+      // Default own-list view hides removed listings (still queryable via ?status=removed).
+      filter.status = { $ne: "removed" };
     }
     const [total, rows] = await Promise.all([
       col().countDocuments(filter),
