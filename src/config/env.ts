@@ -3,8 +3,6 @@ import { z } from "zod";
 /**
  * Central, fail-fast environment validation (SYSTEM_ARCHITECTURE §12, ADR-017).
  * Modules must import `config` from here — never read process.env directly.
- * Foundation scope (Prompt 06): server must boot for /health without a DB.
- * MONGODB_URI / BETTER_AUTH_* become strictly required with Prompt 08.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

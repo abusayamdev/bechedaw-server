@@ -1,19 +1,23 @@
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
+import { toNodeHandler } from "better-auth/node";
 
 import { config } from "./config/env.js";
 import { pingDb } from "./database/client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
+import { auth } from "./modules/auth/auth.js";
+import { createAuthRouter } from "./modules/auth/routes.js";
 
 /**
- * Express application factory (Prompt 06 foundation).
- * Mount-order contracts for later prompts (SYSTEM_ARCHITECTURE §4.2/§9):
- *   1. CORS (exact CLIENT_ORIGIN when configured)
- *   2. Better Auth handler at /api/auth/*   ← Prompt 08, BEFORE any body parser
- *   3. Payment callback raw-body route       ← Prompt 14, before JSON parser
- *   4. express.json() + module routers       ← Prompts 08+
- *   5. 404 + global error handler (last)
+ * Express application factory.
+ * Mount order is normative (Better Auth Express docs):
+ *   1. request-id
+ *   2. CORS (exact CLIENT_ORIGIN when configured, credentials on)
+ *   3. Better Auth handler at /api/auth/{*any} (Express 5 syntax) —
+ *      BEFORE any body parser, which would consume the request stream
+ *   4. express.json() + own /api/v1 routers
+ *   5. health/ready, 404, global error handler (last)
  */
 export function createApp() {
   const app = express();
@@ -35,7 +39,11 @@ export function createApp() {
     );
   }
 
+  app.all("/api/auth/{*any}", toNodeHandler(auth));
+
   app.use(express.json({ limit: "1mb" }));
+
+  app.use("/api/v1", createAuthRouter());
 
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ success: true, data: { status: "ok" } });
