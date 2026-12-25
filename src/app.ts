@@ -8,6 +8,7 @@ import { pingDb } from "./database/client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { auth } from "./modules/auth/auth.js";
 import { createAuthRouter } from "./modules/auth/routes.js";
+import { createAdminRouter } from "./modules/admin/routes.js";
 
 /**
  * Express application factory.
@@ -44,6 +45,7 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
 
   app.use("/api/v1", createAuthRouter());
+  app.use("/api/v1/admin", createAdminRouter());
 
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ success: true, data: { status: "ok" } });

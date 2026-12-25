@@ -1,0 +1,180 @@
+import { Router, type Request, type Response } from "express";
+import { ObjectId } from "mongodb";
+
+import { getDb } from "../../database/client.js";
+import { ApiError } from "../../shared/errors.js";
+import { requireAuth, requireRole, toIdValue, type BechedawUserDoc } from "../auth/actor.js";
+
+/**
+ * Admin APIs (Prompt 17 partial, built ahead per owner request):
+ * analytics + user management against real collections.
+ * Listings/orders/payments collections land in later prompts — their
+ * aggregates safely return zeros until those modules exist.
+ * All routes require an authenticated Admin (DB-fresh role check).
+ */
+const USER_PROJECTION = {
+  password: 0,
+  account: 0,
+} as const;
+
+function parsePage(query: Request["query"]): { page: number; limit: number; skip: number } {
+  const page = Math.max(1, Number(query.page ?? 1) || 1);
+  const limit = Math.min(50, Math.max(1, Number(query.limit ?? 20) || 20));
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function countBy(collection: string, field: string): Promise<Record<string, number>> {
+  const rows = await getDb()
+    .collection(collection)
+    .aggregate<{ _id: string | null; count: number }>([
+      { $group: { _id: `$${field}`, count: { $sum: 1 } } },
+    ])
+    .toArray();
+  const out: Record<string, number> = {};
+  for (const r of rows) out[String(r._id ?? "unknown")] = r.count;
+  return out;
+}
+
+export function createAdminRouter(): Router {
+  const router = Router();
+  router.use(requireAuth, requireRole("admin"));
+
+  router.get("/analytics", async (_req: Request, res: Response) => {
+    const users = getDb().collection<BechedawUserDoc>("users");
+    const [totalUsers, byRole, sellerByStatus, totalListings, listingsByStatus, totalOrders, revenueRows, monthlyUsers] =
+      await Promise.all([
+        users.countDocuments(),
+        countBy("users", "role"),
+        countBy("users", "sellerStatus"),
+        getDb().collection("listings").countDocuments().catch(() => 0),
+        countBy("listings", "status").catch(() => ({} as Record<string, number>)),
+        getDb().collection("orders").countDocuments().catch(() => 0),
+        getDb()
+          .collection("payments")
+          .aggregate<{ total: number }>([
+            { $match: { status: "paid" } },
+            { $group: { _id: null, total: { $sum: { $toDouble: "$amount" } } } },
+          ])
+          .toArray()
+          .catch(() => [] as { total: number }[]),
+        users
+          .aggregate<{ _id: string; count: number }>([
+            { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, count: { $sum: 1 } } },
+            { $sort: { _id: -1 } },
+            { $limit: 6 },
+          ])
+          .toArray()
+          .catch(() => [] as { _id: string; count: number }[]),
+      ]);
+
+    res.json({
+      success: true,
+      data: {
+        totals: {
+          users: totalUsers,
+          sellers: byRole.seller ?? 0,
+          listings: totalListings,
+          orders: totalOrders,
+          revenue: revenueRows[0]?.total ?? 0,
+        },
+        usersByRole: byRole,
+        sellersByStatus: {
+          pending: sellerByStatus.pending ?? 0,
+          approved: sellerByStatus.approved ?? 0,
+          rejected: sellerByStatus.rejected ?? 0,
+        },
+        listingsByStatus,
+        monthlyUsers: monthlyUsers.reverse(),
+      },
+    });
+  });
+
+  router.get("/users", async (req: Request, res: Response) => {
+    const { page, limit, skip } = parsePage(req.query);
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const filter: Record<string, unknown> = {};
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ name: rx }, { email: rx }];
+    }
+    if (typeof req.query.role === "string" && req.query.role) {
+      filter.role = req.query.role;
+    }
+    const usersCol = getDb().collection<BechedawUserDoc>("users");
+    const [total, rows] = await Promise.all([
+      usersCol.countDocuments(filter),
+      usersCol
+        .find(filter, { projection: USER_PROJECTION })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+    ]);
+    res.json({
+      success: true,
+      data: rows.map((u) => ({ ...u, _id: String(u._id) })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
+  });
+
+  router.get("/sellers", async (req: Request, res: Response) => {
+    const { page, limit, skip } = parsePage(req.query);
+    const filter: Record<string, unknown> = { role: "seller" };
+    if (typeof req.query.sellerStatus === "string" && req.query.sellerStatus) {
+      filter.sellerStatus = req.query.sellerStatus;
+    }
+    const usersCol = getDb().collection<BechedawUserDoc>("users");
+    const [total, rows] = await Promise.all([
+      usersCol.countDocuments(filter),
+      usersCol
+        .find(filter, { projection: USER_PROJECTION })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+    ]);
+    res.json({
+      success: true,
+      data: rows.map((u) => ({ ...u, _id: String(u._id) })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
+  });
+
+  const setBanned = (banned: boolean) => async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? "");
+    if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid user id");
+    if (id === req.actor!.id && banned) {
+      throw ApiError.business("You cannot ban your own account");
+    }
+    const result = await getDb()
+      .collection<BechedawUserDoc>("users")
+      .updateOne({ _id: toIdValue(id) }, { $set: { isBanned: banned } });
+    if (result.matchedCount === 0) throw ApiError.notFound("User not found");
+    res.json({ success: true, data: { id, isBanned: banned } });
+  };
+
+  router.post("/users/:id/ban", setBanned(true));
+  router.post("/users/:id/unban", setBanned(false));
+
+  router.post("/users/:id/promote-seller", async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? "");
+    if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid user id");
+    const result = await getDb()
+      .collection<BechedawUserDoc>("users")
+      .updateOne(
+        { _id: toIdValue(id) },
+        { $set: { role: "seller", sellerStatus: "approved" } },
+      );
+    if (result.matchedCount === 0) throw ApiError.notFound("User not found");
+    res.json({
+      success: true,
+      data: { id, role: "seller", sellerStatus: "approved" },
+    });
+  });
+
+  return router;
+}
