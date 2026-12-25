@@ -1,7 +1,6 @@
 /**
- * Central API error type + envelope codes (SYSTEM_ARCHITECTURE §7, ADR-012).
- * Services throw ApiError; the global handler serialises it. Unknown errors
- * become a generic 500 — internals never leak to clients.
+ * Errors thrown by services. The global handler turns these into the
+ * standard JSON error envelope; unknown errors become a generic 500.
  */
 export type ApiErrorCode =
   | "VALIDATION_ERROR"

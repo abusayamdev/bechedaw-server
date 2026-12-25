@@ -6,7 +6,7 @@ import { ApiError } from "../../shared/errors.js";
 import { requireAuth, requireRole, toIdValue, type BechedawUserDoc } from "../auth/actor.js";
 
 /**
- * Admin APIs (Prompt 17 partial, built ahead per owner request):
+ * Admin APIs. Every route requires a signed-in admin.
  * analytics + user management against real collections.
  * Listings/orders/payments collections land in later prompts — their
  * aggregates safely return zeros until those modules exist.

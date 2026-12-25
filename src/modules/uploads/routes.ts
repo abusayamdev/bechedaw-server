@@ -7,7 +7,7 @@ import { logger } from "../../shared/logger.js";
 import { requireAuth } from "../auth/actor.js";
 
 /**
- * Image uploads via ImgBB (owner decision 2026-12-25).
+ * Image uploads via ImgBB. Set IMGBB_API_KEY in .env to enable.
  * POST /api/v1/uploads/images — authenticated, multipart field "image".
  * Files are validated (type/size) server-side, forwarded to ImgBB as
  * base64, and only the returned URLs are stored by clients. The API key

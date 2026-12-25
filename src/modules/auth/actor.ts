@@ -7,7 +7,8 @@ import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 
 /**
- * JWT verification + DB-fresh actor (Challenge 3, BR-CORE-01, ADR-004).
+ * JWT verification + fresh actor load. Role/status always come from the
+ * database record, never from token claims, so bans/promotions apply at once.
  * Signature/iss/aud/exp are verified against Better Auth's remote JWKS;
  * authorization data (role/sellerStatus/isBanned) is then re-loaded from
  * the persisted `users` record — token claims are never trusted for
@@ -155,7 +156,7 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-/** Approved sellers only — pending/rejected sellers are blocked (JWT-004). */
+/** Approved sellers only — pending/rejected sellers are blocked. */
 export function requireApprovedSeller(
   req: Request,
   _res: Response,

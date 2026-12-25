@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Central, fail-fast environment validation (SYSTEM_ARCHITECTURE §12, ADR-017).
+ * Environment config, validated once at startup. Add new keys here first.
  * Modules must import `config` from here — never read process.env directly.
  */
 const envSchema = z.object({

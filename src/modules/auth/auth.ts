@@ -6,15 +6,12 @@ import { config } from "../../config/env.js";
 import { getDb, mongoClient } from "../../database/client.js";
 
 /**
- * Better Auth instance (latest installation docs, 2026-12-25):
- * - MongoDB adapter with the shared client (transactions on replica sets)
- * - Email/password enabled
- * - `users` collection is Better Auth's user table (modelName mapping)
- * - Privileged fields are server-owned via additionalFields `input: false`
- *   (role/sellerStatus/isBanned can never be set by a client payload)
- * - JWT plugin issues short-lived JWKS-verifiable tokens for our own APIs;
- *   payload is minimised to the subject only (ADR-004) — the plugin default
- *   embeds the whole user object, which would go stale and over-disclose.
+ * Better Auth setup. Notes for future changes:
+ * - Keep `input: false` on role/sellerStatus/isBanned so clients can
+ *   never set them. They are written only by our register wrapper
+ *   and admin actions on the server.
+ * - The JWT payload is minimised to the user id on purpose: the plugin
+ *   default embeds the whole user object, which goes stale quickly.
  */
 if (!mongoClient) {
   throw new Error("MONGODB_URI is required to initialise Better Auth");

@@ -14,7 +14,7 @@ import {
 } from "../auth/actor.js";
 
 /**
- * Listings (Prompt 10): approved-seller create (pending), owner
+ * Listings: only approved sellers can create (starts pending), owners
  * edit/delete, admin moderation, public browse/search/detail.
  * Money stored as Decimal128; serialized back to numbers at the API.
  */

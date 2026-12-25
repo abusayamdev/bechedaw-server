@@ -9,7 +9,10 @@ import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { auth } from "./modules/auth/auth.js";
 import { createAuthRouter } from "./modules/auth/routes.js";
 import { createAdminRouter } from "./modules/admin/routes.js";
-import { createCategoriesRouter } from "./modules/categories/routes.js";
+import {
+  createAdminCategoriesRouter,
+  createCategoriesRouter,
+} from "./modules/categories/routes.js";
 import {
   createAdminListingsRouter,
   createListingsRouter,
@@ -55,6 +58,7 @@ export function createApp() {
   app.use("/api/v1/listings", createListingsRouter());
   app.use("/api/v1/uploads", createUploadsRouter());
   app.use("/api/v1/admin/listings", createAdminListingsRouter());
+  app.use("/api/v1/admin/categories", createAdminCategoriesRouter());
   app.use("/api/v1/admin", createAdminRouter());
 
   app.get("/health", (_req: Request, res: Response) => {

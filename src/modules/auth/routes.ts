@@ -8,12 +8,10 @@ import { auth } from "./auth.js";
 import { requireAuth, toIdValue, type BechedawUserDoc } from "./actor.js";
 
 /**
- * Bechedaw auth API (Prompt 08):
- * - POST /auth/register — own wrapper (ADR-009): validates the password
- *   policy, maps Buy/Sell intent server-side (BR-CORE-04), calls Better
- *   Auth sign-up with only client-legitimate fields, then applies the
- *   privileged role/sellerStatus write. Clients never set role directly.
- * - GET /users/me — DB-fresh current profile.
+ * Auth routes. Register is wrapped on purpose: after Better Auth creates
+ * the account we set role/sellerStatus from the buy/sell intent here,
+ * so a client payload can never escalate its own role.
+ * GET /users/me returns the current profile loaded fresh from the DB.
  */
 const registerSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),

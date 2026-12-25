@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import { ApiError } from "../shared/errors.js";
 import { logger } from "../shared/logger.js";
 
-/** JSON 404 for unmatched API routes (envelope shape, ADR-012). */
+/** JSON 404 for unmatched API routes, in the standard error envelope. */
 export function notFoundHandler(_req: Request, res: Response): void {
   res.status(404).json({
     success: false,
