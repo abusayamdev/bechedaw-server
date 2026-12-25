@@ -5,7 +5,7 @@ import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 import { logger } from "../../shared/logger.js";
 import { auth } from "./auth.js";
-import { requireAuth, type BechedawUserDoc } from "./actor.js";
+import { requireAuth, toIdValue, type BechedawUserDoc } from "./actor.js";
 
 /**
  * Bechedaw auth API (Prompt 08):
@@ -97,15 +97,16 @@ export function createAuthRouter(): Router {
     const users = getDb().collection<BechedawUserDoc>("users");
     try {
       await users.updateOne(
-        { _id: userId },
+        { _id: toIdValue(userId) },
         { $set: { role, sellerStatus } },
       );
     } catch (err) {
       // Compensation: never leave a half-privileged account behind.
       logger.error({ err }, "Privileged write after sign-up failed; rolling back user");
-      await users.deleteOne({ _id: userId }).catch(() => undefined);
-      await getDb().collection("account").deleteMany({ userId }).catch(() => undefined);
-      await getDb().collection("session").deleteMany({ userId }).catch(() => undefined);
+      await users.deleteOne({ _id: toIdValue(userId) }).catch(() => undefined);
+      const idValues = [userId, toIdValue(userId)];
+      await getDb().collection("account").deleteMany({ userId: { $in: idValues } }).catch(() => undefined);
+      await getDb().collection("session").deleteMany({ userId: { $in: idValues } }).catch(() => undefined);
       throw new ApiError(500, "INTERNAL_ERROR", "Could not complete registration");
     }
 
@@ -118,7 +119,7 @@ export function createAuthRouter(): Router {
   router.get("/users/me", requireAuth, async (req: Request, res: Response) => {
     const user = await getDb()
       .collection<BechedawUserDoc>("users")
-      .findOne({ _id: req.actor!.id });
+      .findOne({ _id: toIdValue(req.actor!.id) });
     if (!user) throw ApiError.unauthenticated();
     // Explicit allowlist — never return credential/account fields.
     res.json({

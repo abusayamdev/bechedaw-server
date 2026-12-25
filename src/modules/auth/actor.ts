@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { ObjectId } from "mongodb";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 import { config } from "../../config/env.js";
@@ -27,10 +28,18 @@ declare module "express-serve-static-core" {
   }
 }
 
-/** Bechedaw `users` document as stored by Better Auth (string `_id`). */
+/** Bechedaw `users` document as stored by Better Auth (ObjectId `_id`). */
 export interface BechedawUserDoc {
-  _id: string;
+  _id: string | ObjectId;
   [key: string]: unknown;
+}
+
+/**
+ * BA subjects are hex strings, but the Mongo adapter stores `_id` as
+ * ObjectId — queries must use the ObjectId form to match (type-sensitive).
+ */
+export function toIdValue(id: string): string | ObjectId {
+  return ObjectId.isValid(id) ? new ObjectId(id) : id;
 }
 
 const jwks = config.betterAuthUrl
@@ -63,7 +72,7 @@ export async function requireAuth(
 
     const user = await getDb()
       .collection<BechedawUserDoc>("users")
-      .findOne({ _id: subject });
+      .findOne({ _id: toIdValue(subject) });
     if (!user) throw ApiError.unauthenticated();
 
     const actor: Actor = {
