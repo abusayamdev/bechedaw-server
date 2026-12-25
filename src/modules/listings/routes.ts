@@ -115,6 +115,27 @@ export function createListingsRouter(): Router {
   const router = Router();
   const col = () => getDb().collection<ListingDoc>("listings");
 
+  // Wishlist listings by ids (public shapes; safe for the saved-later view)
+  router.get("/wishlist", async (req: Request, res: Response) => {
+    const rawIds = Array.isArray(req.query.ids)
+      ? (req.query.ids as string[])
+      : typeof req.query.ids === "string" && req.query.ids
+        ? [req.query.ids]
+        : [];
+    const ids = rawIds
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+    if (ids.length === 0) {
+      res.json({ success: true, data: [] });
+      return;
+    }
+    const rows = await col()
+      .find({ _id: { $in: ids }, status: "approved" })
+      .limit(50)
+      .toArray();
+    res.json({ success: true, data: await enrich(rows) });
+  });
+
   // ---- Public browse/search ----
   router.get("/", async (req: Request, res: Response) => {
     const { page, limit, skip } = parsePage(req);
