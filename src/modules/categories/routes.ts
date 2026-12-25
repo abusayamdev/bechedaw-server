@@ -42,8 +42,11 @@ function serialize(doc: CategoryDoc & { listingCount?: number }) {
   };
 }
 
-/** Categories with their listing counts, via a $lookup + $size aggregation. */
-async function listWithCounts(match: Record<string, unknown>) {
+/**
+ * Categories with listing counts via $lookup aggregation.
+ * Public lists count approved listings only; admin lists count all.
+ */
+async function listWithCounts(match: Record<string, unknown>, approvedOnly = false) {
   const rows = await getDb()
     .collection<CategoryDoc>("categories")
     .aggregate<CategoryDoc & { listingCount: number }>([
@@ -56,7 +59,21 @@ async function listWithCounts(match: Record<string, unknown>) {
           as: "_listings",
         },
       },
-      { $addFields: { listingCount: { $size: "$_listings" } } },
+      {
+        $addFields: {
+          listingCount: approvedOnly
+            ? {
+                $size: {
+                  $filter: {
+                    input: "$_listings",
+                    as: "l",
+                    cond: { $eq: ["$$l.status", "approved"] },
+                  },
+                },
+              }
+            : { $size: "$_listings" },
+        },
+      },
       { $project: { _listings: 0 } },
       { $sort: { name: 1 } },
     ])
@@ -76,14 +93,14 @@ export function createCategoriesRouter(): Router {
   const router = Router();
 
   router.get("/", async (_req: Request, res: Response) => {
-    const data = await listWithCounts({ isActive: { $ne: false } });
+    const data = await listWithCounts({ isActive: { $ne: false } }, true);
     res.json({ success: true, data });
   });
 
   router.get("/:id", async (req: Request, res: Response) => {
     const id = String(req.params.id ?? "");
     if (!ObjectId.isValid(id)) throw ApiError.notFound("Category not found");
-    const [cat] = await listWithCounts({ _id: new ObjectId(id), isActive: { $ne: false } });
+    const [cat] = await listWithCounts({ _id: new ObjectId(id), isActive: { $ne: false } }, true);
     if (!cat) throw ApiError.notFound("Category not found");
     res.json({ success: true, data: cat });
   });
