@@ -115,11 +115,12 @@ export function createAuthRouter(): Router {
   });
 
   router.get("/users/me", requireAuth, async (req: Request, res: Response) => {
+    // Redirect-compatible: the users router owns the full profile shape;
+    // keep this alias so older clients still work.
     const user = await getDb()
       .collection<BechedawUserDoc>("users")
       .findOne({ _id: toIdValue(req.actor!.id) });
     if (!user) throw ApiError.unauthenticated();
-    // Explicit allowlist — never return credential/account fields.
     res.json({
       success: true,
       data: {

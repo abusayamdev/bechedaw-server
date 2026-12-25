@@ -17,6 +17,19 @@ import {
   createAdminListingsRouter,
   createListingsRouter,
 } from "./modules/listings/routes.js";
+import {
+  createAdminSellerApplicationsRouter,
+  createSellersRouter,
+} from "./modules/sellers/routes.js";
+import { createUsersRouter } from "./modules/users/routes.js";
+import {
+  createAdminOrdersRouter,
+  createOrdersRouter,
+} from "./modules/orders/routes.js";
+import {
+  createAdminReviewsRouter,
+  createReviewsRouter,
+} from "./modules/reviews/routes.js";
 import { createUploadsRouter } from "./modules/uploads/routes.js";
 
 /**
@@ -54,11 +67,18 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
 
   app.use("/api/v1", createAuthRouter());
+  app.use("/api/v1/users", createUsersRouter());
+  app.use("/api/v1/sellers", createSellersRouter());
   app.use("/api/v1/categories", createCategoriesRouter());
   app.use("/api/v1/listings", createListingsRouter());
+  app.use("/api/v1/orders", createOrdersRouter());
+  app.use("/api/v1/reviews", createReviewsRouter());
   app.use("/api/v1/uploads", createUploadsRouter());
   app.use("/api/v1/admin/listings", createAdminListingsRouter());
   app.use("/api/v1/admin/categories", createAdminCategoriesRouter());
+  app.use("/api/v1/admin/orders", createAdminOrdersRouter());
+  app.use("/api/v1/admin/reviews", createAdminReviewsRouter());
+  app.use("/api/v1/admin/sellers/applications", createAdminSellerApplicationsRouter());
   app.use("/api/v1/admin", createAdminRouter());
 
   app.get("/health", (_req: Request, res: Response) => {
