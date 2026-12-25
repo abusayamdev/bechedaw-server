@@ -145,9 +145,18 @@ export function createReviewsRouter(): Router {
     res.json({ success: true, data: await enrich(rows) });
   });
 
+  // Latest visible reviews across the platform (used for home testimonials)
+  router.get("/public", async (_req: Request, res: Response) => {
+    const rows = await col()
+      .find({ moderationState: "visible" })
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .toArray();
+    res.json({ success: true, data: await enrich(rows) });
+  });
+
   // Public reviews for a listing
-  router.get("/listing/:listingId", async (req: Request, res: Response) => {
-    const id = String(req.params.listingId ?? "");
+  router.get("/listing/:listingId", async (req: Request, res: Response) => {    const id = String(req.params.listingId ?? "");
     if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid listing");
     const rows = await col()
       .find({ listingId: new ObjectId(id), moderationState: "visible" })
