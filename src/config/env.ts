@@ -18,6 +18,7 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.string().url().optional(),
   CLIENT_ORIGIN: z.string().url().optional(),
+  IMGBB_API_KEY: z.string().min(1).optional(),
 });
 
 function loadConfig() {
@@ -43,6 +44,7 @@ function loadConfig() {
     betterAuthSecret: env.BETTER_AUTH_SECRET,
     betterAuthUrl: env.BETTER_AUTH_URL,
     clientOrigin: env.CLIENT_ORIGIN,
+    imgbbApiKey: env.IMGBB_API_KEY,
   };
 }
 

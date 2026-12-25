@@ -99,6 +99,48 @@ export async function requireAuth(
   }
 }
 
+/** Optional auth: attaches actor when a valid Bearer token is present, never fails. */
+export async function optionalAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const header = req.header("authorization") ?? "";
+  const [scheme, token] = header.split(" ");
+  if (scheme !== "Bearer" || !token || !jwks || !config.betterAuthUrl) {
+    next();
+    return;
+  }
+  try {
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer: config.betterAuthUrl,
+      audience: config.betterAuthUrl,
+    });
+    const subject =
+      (typeof payload.sub === "string" && payload.sub) ||
+      (typeof payload.id === "string" && payload.id) ||
+      "";
+    if (!subject) throw new Error("no subject");
+    const user = await getDb()
+      .collection<BechedawUserDoc>("users")
+      .findOne({ _id: toIdValue(subject) });
+    if (user && user.isBanned !== true) {
+      req.actor = {
+        id: String(user._id),
+        name: typeof user.name === "string" ? user.name : "",
+        email: typeof user.email === "string" ? user.email : "",
+        role: typeof user.role === "string" ? user.role : "user",
+        sellerStatus:
+          typeof user.sellerStatus === "string" ? user.sellerStatus : "not_applied",
+        isBanned: false,
+      };
+    }
+  } catch {
+    // Optional: invalid token on a public route is treated as guest.
+  }
+  next();
+}
+
 export function requireRole(...roles: string[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.actor) {

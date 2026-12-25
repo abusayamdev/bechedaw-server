@@ -9,6 +9,12 @@ import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { auth } from "./modules/auth/auth.js";
 import { createAuthRouter } from "./modules/auth/routes.js";
 import { createAdminRouter } from "./modules/admin/routes.js";
+import { createCategoriesRouter } from "./modules/categories/routes.js";
+import {
+  createAdminListingsRouter,
+  createListingsRouter,
+} from "./modules/listings/routes.js";
+import { createUploadsRouter } from "./modules/uploads/routes.js";
 
 /**
  * Express application factory.
@@ -45,6 +51,10 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
 
   app.use("/api/v1", createAuthRouter());
+  app.use("/api/v1/categories", createCategoriesRouter());
+  app.use("/api/v1/listings", createListingsRouter());
+  app.use("/api/v1/uploads", createUploadsRouter());
+  app.use("/api/v1/admin/listings", createAdminListingsRouter());
   app.use("/api/v1/admin", createAdminRouter());
 
   app.get("/health", (_req: Request, res: Response) => {
