@@ -137,7 +137,7 @@ export function createAiRouter(): Router {
         `Matching listings: ${JSON.stringify(context)}`,
       ].join("\n");
       try {
-        const model = config.geminiModel ?? "gemini-2.0-flash";
+        const model = config.geminiModel ?? "gemini-3.5-flash-lite";
         const gemRes = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`,
           {
