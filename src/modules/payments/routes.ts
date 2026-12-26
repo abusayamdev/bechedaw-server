@@ -1177,6 +1177,18 @@ export function createAdminPaymentsRouter(): Router {
     if (typeof req.query.status === "string" && req.query.status) {
       filter.status = req.query.status;
     }
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (search) {
+      const rx = new RegExp(
+        search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "i",
+      );
+      filter.$or = [
+        { transactionId: rx },
+        ...(ObjectId.isValid(search) ? [{ orderId: new ObjectId(search) }] : []),
+      ];
+    }
     const rows = await getDb()
       .collection<PaymentDoc>("payments")
       .find(filter)
@@ -1207,6 +1219,8 @@ export function createAdminPaymentsRouter(): Router {
           transactionId: p.transactionId,
           buyerName: order ? nameMap.get(order.buyerId) ?? null : null,
           sellerName: order ? nameMap.get(order.sellerId) ?? null : null,
+          listingTitleSnapshot: order?.listingTitleSnapshot ?? null,
+          listingImageSnapshot: order?.listingImageSnapshot ?? null,
           amount: Number(p.amount.toString()),
           currency: p.currency,
           method: p.method,
