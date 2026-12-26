@@ -233,6 +233,125 @@ export function createOrdersRouter(): Router {
     });
   });
 
+  // Seller analytics aggregated from real orders and listings
+  router.get("/sales/analytics", requireAuth, async (req: Request, res: Response) => {
+    const sellerId = req.actor!.id;
+    const db = getDb();
+    const ordersCol = db.collection<OrderDoc>("orders");
+    const since = new Date();
+    since.setDate(1);
+    since.setHours(0, 0, 0, 0);
+    since.setMonth(since.getMonth() - 5);
+    const paidAndKept = {
+      $and: [{ $eq: ["$paymentStatus", "paid"] }, { $ne: ["$status", "cancelled"] }],
+    };
+
+    const [totalsAgg, monthlySales, topListings, ordersByStatus, listingsByStatus] =
+      await Promise.all([
+        ordersCol
+          .aggregate<{
+            totalOrders: number;
+            paidOrders: number;
+            revenue: number;
+            pendingShipments: number;
+            delivered: number;
+          }>([
+            { $match: { sellerId } },
+            {
+              $group: {
+                _id: null,
+                totalOrders: { $sum: 1 },
+                paidOrders: { $sum: { $cond: [paidAndKept, 1, 0] } },
+                revenue: {
+                  $sum: { $cond: [paidAndKept, { $toDouble: "$amount" }, 0] },
+                },
+                pendingShipments: {
+                  $sum: { $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0] },
+                },
+                delivered: { $sum: { $cond: [{ $eq: ["$status", "delivered"] }, 1, 0] } },
+              },
+            },
+          ])
+          .toArray(),
+        ordersCol
+          .aggregate<{ _id: string; revenue: number; orders: number }>([
+            {
+              $match: {
+                sellerId,
+                paymentStatus: "paid",
+                status: { $ne: "cancelled" },
+                createdAt: { $gte: since },
+              },
+            },
+            {
+              $group: {
+                _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+                revenue: { $sum: { $toDouble: "$amount" } },
+                orders: { $sum: 1 },
+              },
+            },
+            { $sort: { _id: -1 } },
+            { $limit: 6 },
+          ])
+          .toArray(),
+        ordersCol
+          .aggregate<{ title: string; orders: number; revenue: number }>([
+            { $match: { sellerId } },
+            {
+              $group: {
+                _id: "$listingTitleSnapshot",
+                orders: { $sum: 1 },
+                revenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $toDouble: "$amount" }, 0],
+                  },
+                },
+              },
+            },
+            { $sort: { orders: -1, revenue: -1 } },
+            { $limit: 5 },
+            { $project: { _id: 0, title: "$_id", orders: 1, revenue: 1 } },
+          ])
+          .toArray(),
+        ordersCol
+          .aggregate<{ _id: string; count: number }>([
+            { $match: { sellerId } },
+            { $group: { _id: "$status", count: { $sum: 1 } } },
+          ])
+          .toArray(),
+        db
+          .collection<ListingDoc>("listings")
+          .aggregate<{ _id: string; count: number }>([
+            { $match: { sellerId } },
+            { $group: { _id: "$status", count: { $sum: 1 } } },
+          ])
+          .toArray()
+          .catch(() => [] as { _id: string; count: number }[]),
+      ]);
+
+    const t = totalsAgg[0];
+    res.json({
+      success: true,
+      data: {
+        totals: {
+          totalOrders: t?.totalOrders ?? 0,
+          paidOrders: t?.paidOrders ?? 0,
+          revenue: t?.revenue ?? 0,
+          pendingShipments: t?.pendingShipments ?? 0,
+          delivered: t?.delivered ?? 0,
+        },
+        ordersByStatus: Object.fromEntries(
+          ordersByStatus.map((r) => [String(r._id), r.count]),
+        ),
+        listingsByStatus: Object.fromEntries(
+          listingsByStatus.map((r) => [String(r._id), r.count]),
+        ),
+        monthlySales: monthlySales.reverse(),
+        topListings,
+      },
+    });
+  });
+
   // Order detail (buyer owner, seller owner, or admin)
   router.get("/:id", requireAuth, async (req: Request, res: Response) => {
     const doc = await loadOrder(String(req.params.id ?? ""));
@@ -310,19 +429,72 @@ export function createAdminOrdersRouter(): Router {
   router.use(requireAuth, requireRole("admin"));
 
   router.get("/", async (req: Request, res: Response) => {
-    const filter: Record<string, unknown> = {};
+    const match: Record<string, unknown> = {};
     if (typeof req.query.status === "string" && req.query.status) {
       if (!orderStatuses.includes(req.query.status)) throw ApiError.validation("Invalid status");
-      filter.status = req.query.status;
+      match.status = req.query.status;
     }
     if (typeof req.query.paymentStatus === "string" && req.query.paymentStatus) {
-      filter.paymentStatus = req.query.paymentStatus;
+      match.paymentStatus = req.query.paymentStatus;
     }
+    const dateRange: Record<string, Date> = {};
+    if (typeof req.query.from === "string" && req.query.from) {
+      const from = new Date(req.query.from);
+      if (!Number.isNaN(from.getTime())) dateRange.$gte = from;
+    }
+    if (typeof req.query.to === "string" && req.query.to) {
+      const to = new Date(req.query.to);
+      if (!Number.isNaN(to.getTime())) {
+        to.setHours(23, 59, 59, 999);
+        dateRange.$lte = to;
+      }
+    }
+    if (Object.keys(dateRange).length > 0) match.createdAt = dateRange;
+
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const pipeline: Record<string, unknown>[] = [{ $match: match }];
+    if (search) {
+      pipeline.push(
+        {
+          $lookup: {
+            from: "users",
+            let: { bid: "$buyerId" },
+            pipeline: [
+              { $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$bid"] } } },
+              { $project: { name: 1 } },
+            ],
+            as: "buyerUser",
+          },
+        },
+        {
+          $lookup: {
+            from: "users",
+            let: { sid: "$sellerId" },
+            pipeline: [
+              { $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$sid"] } } },
+              { $project: { name: 1 } },
+            ],
+            as: "sellerUser",
+          },
+        },
+        {
+          $match: {
+            $or: [
+              { listingTitleSnapshot: rx },
+              { "buyerUser.name": rx },
+              { "sellerUser.name": rx },
+              ...(ObjectId.isValid(search) ? [{ _id: new ObjectId(search) }] : []),
+            ],
+          },
+        },
+      );
+    }
+    pipeline.push({ $sort: { createdAt: -1 } }, { $limit: 100 });
+
     const rows = await getDb()
       .collection<OrderDoc>("orders")
-      .find(filter)
-      .sort({ createdAt: -1 })
-      .limit(100)
+      .aggregate<OrderDoc>(pipeline)
       .toArray();
     const names = await namesFor([...rows.map((r) => r.buyerId), ...rows.map((r) => r.sellerId)]);
     res.json({
@@ -335,16 +507,48 @@ export function createAdminOrdersRouter(): Router {
     });
   });
 
-  router.post("/:id/refund", async (_req: Request, _res: Response) => {
-    const doc = await loadOrder(String(_req.params.id ?? ""));
+  // Refund a paid order. Without live gateway credentials the refund is
+  // recorded in our ledger and the item is put back on sale; gateway
+  // settlement itself is handled from the SSLCommerz merchant panel.
+  router.post("/:id/refund", async (req: Request, res: Response) => {
+    const doc = await loadOrder(String(req.params.id ?? ""));
+    if (doc.paymentStatus === "refunded" || doc.status === "refunded") {
+      throw ApiError.conflict("This order is already refunded");
+    }
     if (doc.paymentStatus !== "paid") {
       throw ApiError.conflict("Only paid orders can be refunded");
     }
-    throw new ApiError(
-      503,
-      "NOT_READY",
-      "Refunds need the payment gateway integration and are handled there",
-    );
+    const now = new Date();
+    const updated = await getDb()
+      .collection<OrderDoc>("orders")
+      .findOneAndUpdate(
+        { _id: doc._id, paymentStatus: "paid" },
+        {
+          $set: {
+            status: "refunded",
+            paymentStatus: "refunded",
+            refundedAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+    if (!updated) throw ApiError.conflict("This order can no longer be refunded");
+    await getDb()
+      .collection("payments")
+      .updateMany(
+        { orderId: doc._id, status: "paid" },
+        { $set: { status: "refunded", updatedAt: now } },
+      )
+      .catch(() => undefined);
+    await getDb()
+      .collection<ListingDoc>("listings")
+      .updateOne(
+        { _id: doc.listingId, status: "sold" },
+        { $set: { status: "approved", reservation: null, updatedAt: now } },
+      )
+      .catch(() => undefined);
+    res.json({ success: true, data: serializeOrder(updated) });
   });
 
   return router;

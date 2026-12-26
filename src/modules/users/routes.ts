@@ -73,6 +73,92 @@ export function createUsersRouter(): Router {
     });
   });
 
+  // Buyer overview aggregated from orders, reviews and the user document
+  router.get("/me/overview", requireAuth, async (req: Request, res: Response) => {
+    const buyerId = req.actor!.id;
+    const db = getDb();
+    const since = new Date();
+    since.setDate(1);
+    since.setHours(0, 0, 0, 0);
+    since.setMonth(since.getMonth() - 5);
+    const paidAndKept = {
+      $and: [{ $eq: ["$paymentStatus", "paid"] }, { $ne: ["$status", "cancelled"] }],
+    };
+
+    const [orderAgg, monthlySpending, reviewCount, user] = await Promise.all([
+      db
+        .collection("orders")
+        .aggregate<{
+          totalOrders: number;
+          activeOrders: number;
+          deliveredOrders: number;
+          totalSpent: number;
+        }>([
+          { $match: { buyerId } },
+          {
+            $group: {
+              _id: null,
+              totalOrders: { $sum: 1 },
+              activeOrders: {
+                $sum: { $cond: [{ $in: ["$status", ["pending", "confirmed", "shipped"]] }, 1, 0] },
+              },
+              deliveredOrders: { $sum: { $cond: [{ $eq: ["$status", "delivered"] }, 1, 0] } },
+              totalSpent: {
+                $sum: { $cond: [paidAndKept, { $toDouble: "$amount" }, 0] },
+              },
+            },
+          },
+        ])
+        .toArray()
+        .catch(() => []),
+      db
+        .collection("orders")
+        .aggregate<{ _id: string; spent: number; orders: number }>([
+          {
+            $match: {
+              buyerId,
+              paymentStatus: "paid",
+              status: { $ne: "cancelled" },
+              createdAt: { $gte: since },
+            },
+          },
+          {
+            $group: {
+              _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+              spent: { $sum: { $toDouble: "$amount" } },
+              orders: { $sum: 1 },
+            },
+          },
+          { $sort: { _id: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => []),
+      db
+        .collection("reviews")
+        .countDocuments({ reviewerId: buyerId, moderationState: "visible" })
+        .catch(() => 0),
+      users().findOne(
+        { _id: toIdValue(buyerId) },
+        { projection: { wishlist: 1 } },
+      ),
+    ]);
+
+    const t = orderAgg[0];
+    res.json({
+      success: true,
+      data: {
+        totalOrders: t?.totalOrders ?? 0,
+        activeOrders: t?.activeOrders ?? 0,
+        deliveredOrders: t?.deliveredOrders ?? 0,
+        totalSpent: t?.totalSpent ?? 0,
+        wishlistCount: Array.isArray(user?.wishlist) ? user.wishlist.length : 0,
+        reviewsCount: reviewCount,
+        monthlySpending: monthlySpending.reverse(),
+      },
+    });
+  });
+
   // Wishlist: add/remove a listing id
   router.post("/me/wishlist/:listingId", requireAuth, async (req: Request, res: Response) => {
     const id = String(req.params.listingId ?? "");

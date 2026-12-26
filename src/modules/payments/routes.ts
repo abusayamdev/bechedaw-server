@@ -169,6 +169,13 @@ async function processGatewayCallback(
       { _id: payment._id, status: "pending" },
       { $set: { status: "failed", failureReason: reason, gatewayResponse: response, updatedAt: new Date() } },
     );
+    await getDb()
+      .collection<OrderDoc>("orders")
+      .updateOne(
+        { _id: payment.orderId, status: "pending", paymentStatus: { $ne: "paid" } },
+        { $set: { paymentStatus: "failed", updatedAt: new Date() } },
+      )
+      .catch(() => undefined);
     return { outcome: "failed" as const, orderId };
   };
 
@@ -418,6 +425,13 @@ export function createPaymentsRouter(): Router {
               },
             },
           );
+          await getDb()
+            .collection<OrderDoc>("orders")
+            .updateOne(
+              { _id: payment.orderId, status: "pending", paymentStatus: { $ne: "paid" } },
+              { $set: { paymentStatus: "failed", updatedAt: new Date() } },
+            )
+            .catch(() => undefined);
         }
         outcome = req.params.outcome === "cancel" ? "cancel" : "fail";
       }

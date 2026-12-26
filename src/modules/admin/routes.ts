@@ -44,32 +44,116 @@ export function createAdminRouter(): Router {
   router.use(requireAuth, requireRole("admin"));
 
   router.get("/analytics", async (_req: Request, res: Response) => {
-    const users = getDb().collection<BechedawUserDoc>("users");
-    const [totalUsers, byRole, sellerByStatus, totalListings, listingsByStatus, totalOrders, revenueRows, monthlyUsers] =
-      await Promise.all([
-        users.countDocuments(),
-        countBy("users", "role"),
-        countBy("users", "sellerStatus"),
-        getDb().collection("listings").countDocuments().catch(() => 0),
-        countBy("listings", "status").catch(() => ({} as Record<string, number>)),
-        getDb().collection("orders").countDocuments().catch(() => 0),
-        getDb()
-          .collection("payments")
-          .aggregate<{ total: number }>([
-            { $match: { status: "paid" } },
-            { $group: { _id: null, total: { $sum: { $toDouble: "$amount" } } } },
-          ])
-          .toArray()
-          .catch(() => [] as { total: number }[]),
-        users
-          .aggregate<{ _id: string; count: number }>([
-            { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, count: { $sum: 1 } } },
-            { $sort: { _id: -1 } },
-            { $limit: 6 },
-          ])
-          .toArray()
-          .catch(() => [] as { _id: string; count: number }[]),
-      ]);
+    const db = getDb();
+    const users = db.collection<BechedawUserDoc>("users");
+    const since = new Date();
+    since.setDate(1);
+    since.setHours(0, 0, 0, 0);
+    since.setMonth(since.getMonth() - 5);
+
+    const [
+      totalUsers,
+      byRole,
+      sellerByStatus,
+      totalListings,
+      listingsByStatus,
+      totalOrders,
+      ordersByStatus,
+      revenueRows,
+      monthlyUsers,
+      monthlyOrders,
+      monthlySales,
+      popularCategories,
+      paymentsByStatus,
+      pendingApplications,
+    ] = await Promise.all([
+      users.countDocuments(),
+      countBy("users", "role"),
+      countBy("users", "sellerStatus"),
+      db.collection("listings").countDocuments().catch(() => 0),
+      countBy("listings", "status").catch(() => ({} as Record<string, number>)),
+      db.collection("orders").countDocuments().catch(() => 0),
+      countBy("orders", "status").catch(() => ({} as Record<string, number>)),
+      db
+        .collection("payments")
+        .aggregate<{ total: number }>([
+          { $match: { status: "paid" } },
+          { $group: { _id: null, total: { $sum: { $toDouble: "$amount" } } } },
+        ])
+        .toArray()
+        .catch(() => [] as { total: number }[]),
+      users
+        .aggregate<{ _id: string; count: number }>([
+          { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, count: { $sum: 1 } } },
+          { $sort: { _id: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => [] as { _id: string; count: number }[]),
+      db
+        .collection("orders")
+        .aggregate<{ _id: string; count: number }>([
+          { $match: { createdAt: { $gte: since } } },
+          { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, count: { $sum: 1 } } },
+          { $sort: { _id: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => [] as { _id: string; count: number }[]),
+      db
+        .collection("payments")
+        .aggregate<{ _id: string; revenue: number; payments: number }>([
+          { $match: { status: "paid", paidAt: { $gte: since } } },
+          {
+            $group: {
+              _id: { $dateToString: { format: "%Y-%m", date: "$paidAt" } },
+              revenue: { $sum: { $toDouble: "$amount" } },
+              payments: { $sum: 1 },
+            },
+          },
+          { $sort: { _id: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => [] as { _id: string; revenue: number; payments: number }[]),
+      db
+        .collection("listings")
+        .aggregate<{ name: string; listings: number; avgPrice: number }>([
+          {
+            $group: {
+              _id: "$categoryId",
+              listings: { $sum: 1 },
+              avgPrice: { $avg: { $toDouble: "$price" } },
+            },
+          },
+          {
+            $lookup: {
+              from: "categories",
+              localField: "_id",
+              foreignField: "_id",
+              as: "category",
+            },
+          },
+          { $unwind: { path: "$category", preserveNullAndEmptyArrays: true } },
+          {
+            $project: {
+              _id: 0,
+              name: { $ifNull: ["$category.name", "Uncategorized"] },
+              listings: 1,
+              avgPrice: { $round: [{ $ifNull: ["$avgPrice", 0] }, 0] },
+            },
+          },
+          { $sort: { listings: -1, name: 1 } },
+          { $limit: 6 },
+        ])
+        .toArray()
+        .catch(() => [] as { name: string; listings: number; avgPrice: number }[]),
+      countBy("payments", "status").catch(() => ({} as Record<string, number>)),
+      db
+        .collection("sellerApplications")
+        .countDocuments({ status: "pending" })
+        .catch(() => 0),
+    ]);
 
     res.json({
       success: true,
@@ -88,7 +172,13 @@ export function createAdminRouter(): Router {
           rejected: sellerByStatus.rejected ?? 0,
         },
         listingsByStatus,
+        ordersByStatus,
+        paymentsByStatus,
+        pendingApplications,
         monthlyUsers: monthlyUsers.reverse(),
+        monthlyOrders: monthlyOrders.reverse(),
+        monthlySales: monthlySales.reverse(),
+        popularCategories,
       },
     });
   });
