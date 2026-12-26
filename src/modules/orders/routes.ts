@@ -1,7 +1,9 @@
 import { Router, type Request, type Response } from "express";
 import { Decimal128, ObjectId } from "mongodb";
+import Stripe from "stripe";
 import { z } from "zod";
 
+import { config } from "../../config/env.js";
 import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 import { logger } from "../../shared/logger.js";
@@ -507,9 +509,11 @@ export function createAdminOrdersRouter(): Router {
     });
   });
 
-  // Refund a paid order. Without live gateway credentials the refund is
-  // recorded in our ledger and the item is put back on sale; gateway
-  // settlement itself is handled from the SSLCommerz merchant panel.
+  // Refund a paid order. When the payment went through Stripe and the
+  // gateway is configured, the refund is issued there first; our records
+  // are only updated after Stripe accepts it. Without gateway credentials
+  // (or for payments with no Stripe payment intent) the refund is recorded
+  // in our ledger and the item is put back on sale.
   router.post("/:id/refund", async (req: Request, res: Response) => {
     const doc = await loadOrder(String(req.params.id ?? ""));
     if (doc.paymentStatus === "refunded" || doc.status === "refunded") {
@@ -518,6 +522,36 @@ export function createAdminOrdersRouter(): Router {
     if (doc.paymentStatus !== "paid") {
       throw ApiError.conflict("Only paid orders can be refunded");
     }
+
+    const paidPayment = await getDb()
+      .collection<{ stripePaymentIntentId?: string | null; gatewayTransactionId?: string | null; transactionId?: string }>("payments")
+      .findOne({ orderId: doc._id, status: "paid" });
+    const paymentIntentId =
+      paidPayment?.stripePaymentIntentId ??
+      (paidPayment?.gatewayTransactionId?.startsWith("pi_")
+        ? paidPayment.gatewayTransactionId
+        : null);
+
+    if (config.stripeSecretKey && paymentIntentId) {
+      try {
+        const stripe = new Stripe(config.stripeSecretKey);
+        await stripe.refunds.create(
+          {
+            payment_intent: paymentIntentId,
+            metadata: { orderId: String(doc._id), transactionId: paidPayment?.transactionId ?? "" },
+          },
+          { idempotencyKey: `refund-${doc._id}` },
+        );
+      } catch (err) {
+        logger.error({ err }, "Stripe refund failed");
+        throw new ApiError(
+          502,
+          "PAYMENT_VERIFICATION_FAILED",
+          "The refund could not be completed with the gateway. Please try again.",
+        );
+      }
+    }
+
     const now = new Date();
     const updated = await getDb()
       .collection<OrderDoc>("orders")

@@ -27,6 +27,8 @@ const envSchema = z.object({
     .transform((v) => v === "true"),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).optional(),
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
 });
 
 function loadConfig() {
@@ -58,6 +60,8 @@ function loadConfig() {
     sslcommerzSandbox: env.SSLCOMMERZ_SANDBOX,
     geminiApiKey: env.GEMINI_API_KEY,
     geminiModel: env.GEMINI_MODEL,
+    stripeSecretKey: env.STRIPE_SECRET_KEY,
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
   };
 }
 
