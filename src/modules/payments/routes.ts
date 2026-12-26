@@ -639,7 +639,7 @@ function ensurePaymentIndexes(): Promise<void> {
         { stripeCheckoutSessionId: 1 },
         {
           unique: true,
-          partialFilterExpression: { stripeCheckoutSessionId: { $exists: true, $ne: null } },
+          partialFilterExpression: { stripeCheckoutSessionId: { $exists: true, $gt: "" } },
           name: "one_payment_per_stripe_session",
         },
       ),
