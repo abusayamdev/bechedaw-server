@@ -145,6 +145,15 @@ export function createUsersRouter(): Router {
     ]);
 
     const t = orderAgg[0];
+    const wishlistIds = Array.isArray(user?.wishlist) ? user.wishlist : [];
+    // Only live listings count, matching what the wishlist page can show.
+    const wishlistCount =
+      wishlistIds.length === 0
+        ? 0
+        : await db
+            .collection("listings")
+            .countDocuments({ _id: { $in: wishlistIds }, status: "approved" })
+            .catch(() => wishlistIds.length);
     res.json({
       success: true,
       data: {
@@ -152,17 +161,21 @@ export function createUsersRouter(): Router {
         activeOrders: t?.activeOrders ?? 0,
         deliveredOrders: t?.deliveredOrders ?? 0,
         totalSpent: t?.totalSpent ?? 0,
-        wishlistCount: Array.isArray(user?.wishlist) ? user.wishlist.length : 0,
+        wishlistCount,
         reviewsCount: reviewCount,
         monthlySpending: monthlySpending.reverse(),
       },
     });
   });
 
-  // Wishlist: add/remove a listing id
+  // Wishlist: add/remove a listing id (only live listings can be saved)
   router.post("/me/wishlist/:listingId", requireAuth, async (req: Request, res: Response) => {
     const id = String(req.params.listingId ?? "");
     if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid listing");
+    const listing = await getDb()
+      .collection("listings")
+      .findOne({ _id: new ObjectId(id), status: "approved" }, { projection: { _id: 1 } });
+    if (!listing) throw ApiError.notFound("This listing is no longer available");
     const col = getDb().collection<{ _id: string | ObjectId; wishlist?: ObjectId[] }>("users");
     await col.updateOne(
       { _id: toIdValue(req.actor!.id) },
@@ -171,6 +184,7 @@ export function createUsersRouter(): Router {
     res.json({ success: true, data: { id, saved: true } });
   });
 
+  // Idempotent remove: works even if the listing was deleted meanwhile.
   router.delete("/me/wishlist/:listingId", requireAuth, async (req: Request, res: Response) => {
     const id = String(req.params.listingId ?? "");
     if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid listing");
