@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { ObjectId } from "mongodb";
+import { MongoServerError, ObjectId } from "mongodb";
 import { z } from "zod";
 
 import { getDb } from "../../database/client.js";
@@ -90,8 +90,23 @@ export function createReviewsRouter(): Router {
   const router = Router();
   const col = () => getDb().collection<ReviewDoc>("reviews");
 
+  let indexReady: Promise<void> | null = null;
+  const ensureReviewIndex = () => {
+    if (!indexReady) {
+      indexReady = col()
+        .createIndex({ orderId: 1 }, { unique: true })
+        .then(() => undefined)
+        .catch((err) => {
+          indexReady = null;
+          throw err;
+        });
+    }
+    return indexReady;
+  };
+
   // Submit review
   router.post("/", requireAuth, async (req: Request, res: Response) => {
+    await ensureReviewIndex();
     const parsed = reviewBody.safeParse(req.body);
     if (!parsed.success) {
       throw ApiError.validation(
@@ -128,9 +143,12 @@ export function createReviewsRouter(): Router {
     };
     try {
       await col().insertOne(doc);
-    } catch {
+    } catch (err) {
       // Unique index raced us — the duplicate check is the DB backstop.
-      throw ApiError.conflict("You have already reviewed this order");
+      if (err instanceof MongoServerError && err.code === 11000) {
+        throw ApiError.conflict("You have already reviewed this order");
+      }
+      throw err;
     }
     res.status(201).json({ success: true, data: serialize(doc) });
   });
@@ -141,6 +159,16 @@ export function createReviewsRouter(): Router {
       .find({ reviewerId: req.actor!.id })
       .sort({ createdAt: -1 })
       .limit(50)
+      .toArray();
+    res.json({ success: true, data: await enrich(rows) });
+  });
+
+  // Reviews received as a seller (visible ones only)
+  router.get("/seller/me", requireAuth, async (req: Request, res: Response) => {
+    const rows = await col()
+      .find({ sellerId: req.actor!.id, moderationState: "visible" })
+      .sort({ createdAt: -1 })
+      .limit(100)
       .toArray();
     res.json({ success: true, data: await enrich(rows) });
   });
@@ -204,6 +232,24 @@ export function createAdminReviewsRouter(): Router {
     );
     if (result.matchedCount === 0) throw ApiError.notFound("Review not found");
     res.json({ success: true, data: { id, moderationState: "removed" } });
+  });
+
+  router.post("/:id/restore", async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? "");
+    if (!ObjectId.isValid(id)) throw ApiError.notFound("Review not found");
+    const result = await col().updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          moderationState: "visible",
+          moderatedBy: null,
+          moderatedAt: null,
+          moderationReason: null,
+        },
+      },
+    );
+    if (result.matchedCount === 0) throw ApiError.notFound("Review not found");
+    res.json({ success: true, data: { id, moderationState: "visible" } });
   });
 
   return router;

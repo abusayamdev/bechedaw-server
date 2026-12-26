@@ -56,7 +56,12 @@ interface ListingDoc {
   updatedAt: Date;
 }
 
-function serialize(doc: ListingDoc, categoryName?: string, sellerName?: string) {
+function serialize(
+  doc: ListingDoc,
+  categoryName?: string,
+  sellerName?: string,
+  rating?: { avg: number; count: number },
+) {
   const copy: ListingDoc & { priceNum?: number } = { ...doc };
   delete copy.priceNum;
   return {
@@ -66,6 +71,8 @@ function serialize(doc: ListingDoc, categoryName?: string, sellerName?: string) 
     price: Number(doc.price.toString()),
     ...(categoryName ? { categoryName } : {}),
     ...(sellerName ? { sellerName } : {}),
+    ratingAvg: rating ? Math.round(rating.avg * 10) / 10 : 0,
+    ratingCount: rating?.count ?? 0,
   };
 }
 
@@ -76,20 +83,48 @@ async function enrich(docs: ListingDoc[]) {
     (id) => new ObjectId(id),
   );
   const sellerIds = [...new Set(docs.map((d) => d.sellerId))];
-  const [cats, sellers] = await Promise.all([
+  const listingIds = docs.map((d) => d._id);
+  const [cats, sellers, ratingRows] = await Promise.all([
     db.collection("categories").find({ _id: { $in: catIds } }).toArray(),
     db
       .collection<BechedawUserDoc>("users")
       .find({ _id: { $in: sellerIds.map((id) => toIdValue(id)) } })
       .toArray()
       .catch(() => []),
+    db
+      .collection("reviews")
+      .aggregate<{ _id: ObjectId; avg: number; count: number }>([
+        {
+          $match: {
+            listingId: { $in: listingIds },
+            moderationState: "visible",
+          },
+        },
+        {
+          $group: {
+            _id: "$listingId",
+            avg: { $avg: "$rating" },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .toArray()
+      .catch(() => [] as { _id: ObjectId; avg: number; count: number }[]),
   ]);
   const catMap = new Map(cats.map((c) => [String(c._id), String(c.name ?? "")]));
   const sellerMap = new Map(
     sellers.map((s) => [String(s._id), String(s.businessName ?? s.name ?? "")]),
   );
+  const ratingMap = new Map(
+    ratingRows.map((r) => [String(r._id), { avg: r.avg, count: r.count }]),
+  );
   return docs.map((d) =>
-    serialize(d, catMap.get(String(d.categoryId)), sellerMap.get(String(d.sellerId))),
+    serialize(
+      d,
+      catMap.get(String(d.categoryId)),
+      sellerMap.get(String(d.sellerId)),
+      ratingMap.get(String(d._id)),
+    ),
   );
 }
 
