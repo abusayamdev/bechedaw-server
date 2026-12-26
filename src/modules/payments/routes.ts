@@ -786,7 +786,7 @@ async function failByStripeRef(
 
 function clientOrderUrl(orderId: string, outcome: string): string {
   const origin = config.clientOrigin ?? "http://localhost:3000";
-  return `${origin}/dashboard/user/orders/${orderId}?payment=${outcome}`;
+  return `${origin}/dashboard/orders/${orderId}?payment=${outcome}`;
 }
 
 function serverBase(): string {
