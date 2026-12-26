@@ -30,6 +30,11 @@ import {
   createAdminReviewsRouter,
   createReviewsRouter,
 } from "./modules/reviews/routes.js";
+import {
+  createAdminPaymentsRouter,
+  createPaymentsRouter,
+} from "./modules/payments/routes.js";
+import { createAiRouter } from "./modules/ai/routes.js";
 import { createUploadsRouter } from "./modules/uploads/routes.js";
 
 /**
@@ -65,6 +70,8 @@ export function createApp() {
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
   app.use(express.json({ limit: "1mb" }));
+  // The gateway callback posts form-encoded fields.
+  app.use(express.urlencoded({ extended: false }));
 
   app.use("/api/v1", createAuthRouter());
   app.use("/api/v1/users", createUsersRouter());
@@ -73,11 +80,14 @@ export function createApp() {
   app.use("/api/v1/listings", createListingsRouter());
   app.use("/api/v1/orders", createOrdersRouter());
   app.use("/api/v1/reviews", createReviewsRouter());
+  app.use("/api/v1/payments", createPaymentsRouter());
+  app.use("/api/v1/ai", createAiRouter());
   app.use("/api/v1/uploads", createUploadsRouter());
   app.use("/api/v1/admin/listings", createAdminListingsRouter());
   app.use("/api/v1/admin/categories", createAdminCategoriesRouter());
   app.use("/api/v1/admin/orders", createAdminOrdersRouter());
   app.use("/api/v1/admin/reviews", createAdminReviewsRouter());
+  app.use("/api/v1/admin/payments", createAdminPaymentsRouter());
   app.use("/api/v1/admin/sellers/applications", createAdminSellerApplicationsRouter());
   app.use("/api/v1/admin", createAdminRouter());
 

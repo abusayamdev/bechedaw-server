@@ -19,6 +19,14 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z.string().url().optional(),
   CLIENT_ORIGIN: z.string().url().optional(),
   IMGBB_API_KEY: z.string().min(1).optional(),
+  SSLCOMMERZ_STORE_ID: z.string().min(1).optional(),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).optional(),
+  SSLCOMMERZ_SANDBOX: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).optional(),
 });
 
 function loadConfig() {
@@ -45,6 +53,11 @@ function loadConfig() {
     betterAuthUrl: env.BETTER_AUTH_URL,
     clientOrigin: env.CLIENT_ORIGIN,
     imgbbApiKey: env.IMGBB_API_KEY,
+    sslcommerzStoreId: env.SSLCOMMERZ_STORE_ID,
+    sslcommerzStorePassword: env.SSLCOMMERZ_STORE_PASSWORD,
+    sslcommerzSandbox: env.SSLCOMMERZ_SANDBOX,
+    geminiApiKey: env.GEMINI_API_KEY,
+    geminiModel: env.GEMINI_MODEL,
   };
 }
 
