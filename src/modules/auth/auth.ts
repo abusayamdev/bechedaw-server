@@ -25,6 +25,14 @@ export const auth = betterAuth({
   baseURL: config.betterAuthUrl,
   database: mongodbAdapter(getDb(), { client: mongoClient }),
   trustedOrigins: config.clientOrigin ? [config.clientOrigin] : [],
+  // Client and API live on different domains in production (separate
+  // Vercel projects), so the session cookie must be sent cross-site.
+  advanced: {
+    defaultCookieAttributes:
+      process.env.NODE_ENV === "production"
+        ? { sameSite: "none" as const, secure: true }
+        : {},
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 6,
