@@ -4,8 +4,8 @@ Express 5 + TypeScript + MongoDB API for **Bechedaw.com**, a community buy & sel
 marketplace for pre-owned goods in Bangladesh. Pairs with the Next.js client in
 [`../client`](https://github.com/abusayamdev/bechedaw-client).
 
-- **Live URL:** _pending deployment — add the Render/Railway URL here_
-  (`https://<your-server>.onrender.com`)
+- **Live URL:** https://bechedaw-server-mocha.vercel.app
+- **Client URL:** https://bechedaw-client-orpin.vercel.app
 - **Base path:** `/api/v1` (auth: `/api/auth/*`)
 - **Health checks:** `GET /health`, `GET /ready`
 
@@ -106,7 +106,7 @@ npm run start      # node dist/server.js
 ## Stripe test setup
 
 1. Create a test-mode account at [stripe.com](https://dashboard.stripe.com/test/apikeys) and copy the secret key into `STRIPE_SECRET_KEY` (`sk_test_...`).
-2. For webhooks: run `stripe listen --forward-to localhost:4000/api/v1/payments/webhook` locally and put the printed secret in `STRIPE_WEBHOOK_SECRET`, or create an endpoint in the Dashboard pointing to `https://<your-server>/api/v1/payments/webhook` (events: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.payment_failed`, `charge.refunded`).
+2. For webhooks: run `stripe listen --forward-to localhost:4000/api/v1/payments/webhook` locally and put the printed secret in `STRIPE_WEBHOOK_SECRET`, or create an endpoint in the Dashboard pointing to `https://bechedaw-server-mocha.vercel.app/api/v1/payments/webhook` (events: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.payment_failed`, `charge.refunded`).
 3. Set `BETTER_AUTH_URL` to a publicly reachable server URL — Stripe needs it for a valid `success_url`/`cancel_url`. For local testing this can be localhost; the webhook itself needs the CLI or a tunnel.
 4. Test cards: `4242 4242 4242 4242` (succeeds), `4000 0025 0000 3155` (3DS), `4000 0000 0000 9995` (declined), any future expiry and CVC.
 
