@@ -544,6 +544,7 @@ import { config } from "../../config/env.js";
 import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 import { logger } from "../../shared/logger.js";
+import { notifyUser } from "../../shared/notifications.js";
 import { requireAuth, requireRole, type BechedawUserDoc } from "../auth/actor.js";
 
 /**
@@ -764,6 +765,13 @@ async function fulfillCheckoutSession(
   await getDb().collection<ListingDoc>("listings").updateOne(
     { _id: order.listingId },
     { $set: { status: "sold", reservation: null, updatedAt: now } },
+  );
+  await notifyUser(
+    order.buyerId,
+    "payment",
+    "Payment successful",
+    `Payment received for "${order.listingTitleSnapshot}". The seller will ship it soon.`,
+    `/dashboard/orders/${order._id}`,
   );
   return { outcome: "paid", orderId };
 }

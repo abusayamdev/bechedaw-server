@@ -36,6 +36,7 @@ import {
 } from "./modules/payments/routes.js";
 import { createAiRouter } from "./modules/ai/routes.js";
 import { createContactRouter } from "./modules/contact/routes.js";
+import { createNotificationsRouter } from "./modules/notifications/routes.js";
 import { createUploadsRouter } from "./modules/uploads/routes.js";
 
 /**
@@ -88,6 +89,7 @@ export function createApp() {
   app.use("/api/v1/payments", createPaymentsRouter());
   app.use("/api/v1/ai", createAiRouter());
   app.use("/api/v1/contact", createContactRouter());
+  app.use("/api/v1/notifications", createNotificationsRouter());
   app.use("/api/v1/uploads", createUploadsRouter());
   app.use("/api/v1/admin/listings", createAdminListingsRouter());
   app.use("/api/v1/admin/categories", createAdminCategoriesRouter());

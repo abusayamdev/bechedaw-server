@@ -234,6 +234,54 @@ export function createAdminRouter(): Router {
     });
   });
 
+  // One user's full picture: profile, order history (as buyer and as
+  // seller), and their listings when they sell.
+  router.get("/users/:id", async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? "");
+    if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid user id");
+    const db = getDb();
+    const user = await db
+      .collection<BechedawUserDoc>("users")
+      .findOne({ _id: toIdValue(id) }, { projection: USER_PROJECTION });
+    if (!user) throw ApiError.notFound("User not found");
+
+    const [buyerOrders, sellerOrders, listings] = await Promise.all([
+      db.collection("orders").find({ buyerId: id }).sort({ createdAt: -1 }).limit(10).toArray(),
+      db.collection("orders").find({ sellerId: id }).sort({ createdAt: -1 }).limit(10).toArray(),
+      db.collection("listings").find({ sellerId: id }).sort({ createdAt: -1 }).limit(20).toArray(),
+    ]);
+    const orderView = (o: Record<string, unknown>) => ({
+      _id: String(o._id),
+      listingTitle: o.listingTitleSnapshot ?? null,
+      amount: o.amount ?? null,
+      currency: o.currency ?? "BDT",
+      status: o.status ?? null,
+      paymentStatus: o.paymentStatus ?? null,
+      createdAt: o.createdAt ?? null,
+    });
+    const recentOrders = [...buyerOrders, ...sellerOrders]
+      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))
+      .slice(0, 10)
+      .map(orderView);
+    res.json({
+      success: true,
+      data: {
+        user: { ...user, _id: String(user._id) },
+        ordersAsBuyer: buyerOrders.length,
+        ordersAsSeller: sellerOrders.length,
+        listingsCount: listings.length,
+        recentOrders,
+        listings: listings.map((l) => ({
+          _id: String(l._id),
+          title: l.title ?? null,
+          price: l.price != null ? Number(String(l.price)) : null,
+          status: l.status ?? null,
+          createdAt: l.createdAt ?? null,
+        })),
+      },
+    });
+  });
+
   const setBanned = (banned: boolean) => async (req: Request, res: Response) => {
     const id = String(req.params.id ?? "");
     if (!ObjectId.isValid(id)) throw ApiError.validation("Invalid user id");

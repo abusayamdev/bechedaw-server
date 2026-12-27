@@ -8,6 +8,7 @@ import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 import { logger } from "../../shared/logger.js";
 import { requireAuth, requireRole, type BechedawUserDoc } from "../auth/actor.js";
+import { notifyUser } from "../../shared/notifications.js";
 
 /**
  * Orders. A purchase claims a listing atomically (single-unit items can
@@ -203,6 +204,13 @@ export function createOrdersRouter(): Router {
       logger.error({ err }, "Order insert failed, reservation released");
       throw new ApiError(500, "INTERNAL_ERROR", "Could not create the order");
     }
+    await notifyUser(
+      doc.sellerId,
+      "order",
+      "New order placed",
+      `A buyer placed an order for "${doc.listingTitleSnapshot}". It is waiting for payment.`,
+      "/dashboard/seller/sales",
+    );
     res.status(201).json({ success: true, data: serializeOrder(doc) });
   });
 
@@ -383,6 +391,13 @@ export function createOrdersRouter(): Router {
       { _id: doc._id, status: "confirmed" },
       { $set: { status: "shipped", shippedAt: now, updatedAt: now } },
     );
+    await notifyUser(
+      doc.buyerId,
+      "order",
+      "Order shipped",
+      `Your order for "${doc.listingTitleSnapshot}" has been shipped.`,
+      `/dashboard/orders/${doc._id}`,
+    );
     res.json({ success: true, data: { id: String(doc._id), status: "shipped" } });
   });
 
@@ -397,6 +412,13 @@ export function createOrdersRouter(): Router {
     await getDb().collection<OrderDoc>("orders").updateOne(
       { _id: doc._id, status: "shipped" },
       { $set: { status: "delivered", deliveredAt: now, updatedAt: now } },
+    );
+    await notifyUser(
+      doc.sellerId,
+      "order",
+      "Order delivered",
+      `The buyer confirmed delivery of "${doc.listingTitleSnapshot}".`,
+      `/dashboard/orders/${doc._id}`,
     );
     res.json({ success: true, data: { id: String(doc._id), status: "delivered" } });
   });
@@ -419,6 +441,22 @@ export function createOrdersRouter(): Router {
       { _id: doc.listingId, "reservation.orderId": doc._id },
       { $set: { reservation: null } },
     ).catch(() => undefined);
+    await notifyUser(
+      doc.sellerId,
+      "order",
+      "Order cancelled",
+      `The order for "${doc.listingTitleSnapshot}" was cancelled.`,
+      `/dashboard/orders/${doc._id}`,
+    );
+    if (isAdmin) {
+      await notifyUser(
+        doc.buyerId,
+        "order",
+        "Order cancelled",
+        `Your order for "${doc.listingTitleSnapshot}" was cancelled by an admin.`,
+        `/dashboard/orders/${doc._id}`,
+      );
+    }
     res.json({ success: true, data: { id: String(doc._id), status: "cancelled" } });
   });
 

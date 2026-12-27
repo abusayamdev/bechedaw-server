@@ -12,6 +12,7 @@ import { requireAuth, toIdValue, type BechedawUserDoc } from "../auth/actor.js";
  */
 const profileBody = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),
+  image: z.string().trim().url("Image must be a valid URL").max(500).nullable().optional(),
   phone: z.string().trim().max(30).nullable().optional(),
   address: z.string().trim().max(300).nullable().optional(),
   businessName: z.string().trim().max(100).nullable().optional(),
@@ -65,6 +66,7 @@ export function createUsersRouter(): Router {
       success: true,
       data: {
         name: updated?.name ?? null,
+        image: updated?.image ?? null,
         phone: updated?.phone ?? null,
         address: updated?.address ?? null,
         businessName: updated?.businessName ?? null,

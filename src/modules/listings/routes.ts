@@ -12,6 +12,7 @@ import {
   toIdValue,
   type BechedawUserDoc,
 } from "../auth/actor.js";
+import { notifyUser } from "../../shared/notifications.js";
 
 /**
  * Listings: only approved sellers can create (starts pending), owners
@@ -442,6 +443,13 @@ export function createAdminListingsRouter(): Router {
       { _id: doc._id },
       { $set: { status: "approved", rejectionReason: null, updatedAt: new Date() } },
     );
+    await notifyUser(
+      doc.sellerId,
+      "listing_moderation",
+      "Listing approved",
+      `"${doc.title}" is now live in the marketplace.`,
+      "/dashboard/seller/listings",
+    );
     res.json({ success: true, data: { id: String(doc._id), status: "approved" } });
   });
 
@@ -453,6 +461,13 @@ export function createAdminListingsRouter(): Router {
     await col().updateOne(
       { _id: doc._id },
       { $set: { status: "rejected", rejectionReason: reason, updatedAt: new Date() } },
+    );
+    await notifyUser(
+      doc.sellerId,
+      "listing_moderation",
+      "Listing rejected",
+      `"${doc.title}" was rejected. Reason: ${reason}`,
+      "/dashboard/seller/listings",
     );
     res.json({ success: true, data: { id: String(doc._id), status: "rejected" } });
   });
@@ -466,6 +481,13 @@ export function createAdminListingsRouter(): Router {
     await col().updateOne(
       { _id: doc._id },
       { $set: { status: "removed", removedReason: reason, updatedAt: new Date() } },
+    );
+    await notifyUser(
+      doc.sellerId,
+      "listing_moderation",
+      "Listing removed",
+      `"${doc.title}" was removed by an admin.${reason ? ` Reason: ${reason}` : ""}`,
+      "/dashboard/seller/listings",
     );
     res.json({ success: true, data: { id: String(doc._id), status: "removed" } });
   });

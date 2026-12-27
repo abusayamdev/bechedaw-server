@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "../../database/client.js";
 import { ApiError } from "../../shared/errors.js";
 import { requireAuth, requireRole, toIdValue, type BechedawUserDoc } from "../auth/actor.js";
+import { notifyUser } from "../../shared/notifications.js";
 
 /**
  * Seller applications (existing-user upgrade). The applicant keeps
@@ -172,6 +173,13 @@ export function createAdminSellerApplicationsRouter(): Router {
         },
       },
     );
+    await notifyUser(
+      doc.userId,
+      "seller_application",
+      "Seller application approved",
+      `Congratulations! ${doc.businessName} is now an approved seller. You can start listing products.`,
+      "/dashboard/seller",
+    );
     res.json({ success: true, data: { id: String(doc._id), status: "approved" } });
   });
 
@@ -212,6 +220,13 @@ export function createAdminSellerApplicationsRouter(): Router {
           role: user?.role === "seller" ? "seller" : "user",
         },
       },
+    );
+    await notifyUser(
+      doc.userId,
+      "seller_application",
+      "Seller application rejected",
+      `Your seller application for ${doc.businessName} was rejected. Reason: ${reason}`,
+      "/dashboard/user/become-seller",
     );
     res.json({ success: true, data: { id: String(doc._id), status: "rejected" } });
   });
