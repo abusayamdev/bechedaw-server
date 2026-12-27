@@ -6,6 +6,7 @@ import { toNodeHandler } from "better-auth/node";
 import { config } from "./config/env.js";
 import { pingDb } from "./database/client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
+import { rateLimit } from "./shared/rateLimit.js";
 import { auth } from "./modules/auth/auth.js";
 import { createAuthRouter } from "./modules/auth/routes.js";
 import { createAdminRouter } from "./modules/admin/routes.js";
@@ -69,6 +70,8 @@ export function createApp() {
     );
   }
 
+  // Slow down credential brute force against the auth endpoints.
+  app.use("/api/auth", rateLimit({ prefix: "auth", windowMs: 60_000, max: 30 }));
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
   // Stripe webhooks need the exact raw request body to verify signatures,
@@ -87,8 +90,8 @@ export function createApp() {
   app.use("/api/v1/orders", createOrdersRouter());
   app.use("/api/v1/reviews", createReviewsRouter());
   app.use("/api/v1/payments", createPaymentsRouter());
-  app.use("/api/v1/ai", createAiRouter());
-  app.use("/api/v1/contact", createContactRouter());
+  app.use("/api/v1/ai", rateLimit({ prefix: "ai", windowMs: 60_000, max: 20 }), createAiRouter());
+  app.use("/api/v1/contact", rateLimit({ prefix: "contact", windowMs: 60_000, max: 10 }), createContactRouter());
   app.use("/api/v1/notifications", createNotificationsRouter());
   app.use("/api/v1/uploads", createUploadsRouter());
   app.use("/api/v1/admin/listings", createAdminListingsRouter());
